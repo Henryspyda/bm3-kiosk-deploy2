@@ -1,0 +1,20 @@
+# Build output — releases are attached to GitHub Releases, not committed.
+# Keeping the zip out of git also keeps the repo small.
+dist/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Editors / OS
+.DS_Store
+*.swp
+*~
+.idea/
+.vscode/
+
+# Never commit these
+*.pem
+*.key
+.env
+token.txt

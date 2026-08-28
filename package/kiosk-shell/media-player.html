@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kiosk — Media Player</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100vw; height: 100vh; overflow: hidden;
+    background: #000; color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+
+  /* ═══ DUAL-LAYER STAGE ════════════════════════════════════════
+     Two overlapping slots for crossfade transitions.
+     Identical pattern to kiosk-shell.html — proven zero-flash. */
+  .stage { position: relative; width: 100%; height: 100%; }
+
+  .slot {
+    position: absolute; top: 0; left: 0;
+    width: 100%; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    background: #000;
+  }
+  .slot.active  { z-index: 2; opacity: 1; }
+  .slot.standby { z-index: 1; opacity: 0; }
+
+  .slot.fade-in {
+    transition: opacity 0.8s ease;
+    opacity: 1;
+  }
+  .slot.fade-out {
+    transition: opacity 0.8s ease;
+    opacity: 0;
+  }
+
+  .slot video, .slot img {
+    width: 100%; height: 100%;
+    object-fit: contain;   /* Letterbox — never crops. Change to 'cover' to fill screen. */
+    display: block;
+  }
+
+  /* ═══ EMPTY STATE (no media files in folder) ══════════════════ */
+  .empty-state {
+    position: fixed; top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 10;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: #000;
+    transition: opacity 0.5s ease;
+  }
+  .empty-state.hidden { opacity: 0; pointer-events: none; }
+
+  .empty-icon {
+    width: 64px; height: 64px;
+    opacity: 0.25;
+    margin-bottom: 24px;
+    animation: breathe 4s ease-in-out infinite;
+  }
+  @keyframes breathe {
+    0%, 100% { opacity: 0.15; transform: scale(1); }
+    50%      { opacity: 0.35; transform: scale(1.03); }
+  }
+
+  .empty-title {
+    font-size: 1.4rem; font-weight: 600;
+    color: rgba(255,255,255,0.5);
+    margin-bottom: 8px;
+  }
+  .empty-hint {
+    font-size: 0.9rem; font-weight: 400;
+    color: rgba(255,255,255,0.2);
+    max-width: 400px; text-align: center;
+    line-height: 1.5;
+  }
+  .empty-path {
+    margin-top: 20px;
+    font-family: 'Courier New', monospace;
+    font-size: 0.8rem;
+    color: rgba(255,255,255,0.15);
+    background: rgba(255,255,255,0.03);
+    padding: 8px 16px;
+    border-radius: 6px;
+  }
+
+  /* ═══ STATUS PILL ═════════════════════════════════════════════ */
+  .status-bar {
+    position: fixed;
+    bottom: 36px; left: 0; right: 0;
+    z-index: 20;
+    text-align: center;
+    pointer-events: none;
+    transition: opacity 0.5s ease;
+  }
+  .status-bar.hidden { opacity: 0; }
+
+  .pill {
+    display: inline-flex;
+    align-items: center; gap: 10px;
+    padding: 10px 24px;
+    background: rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 40px;
+    font-size: 0.85rem; font-weight: 500;
+    color: rgba(255, 255, 255, 0.55);
+    letter-spacing: 0.3px;
+  }
+
+  .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .dot.waiting  { background: #d97706; animation: blink 2.2s ease-in-out infinite; }
+  .dot.playing  { background: #22c55e; animation: none; }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.2; } }
+
+  /* ═══ DEBUG HUD (Ctrl+Shift+D) ═══════════════════════════════ */
+  .debug {
+    position: fixed; top: 8px; left: 8px; z-index: 100;
+    background: rgba(0,0,0,0.85); color: #0f0;
+    font: 11px/1.5 'Courier New', monospace;
+    padding: 8px 12px; border-radius: 4px;
+    display: none; white-space: pre;
+    border: 1px solid rgba(0,255,0,0.15);
+  }
+  .debug.visible { display: block; }
+</style>
+</head>
+<body>
+
+<!-- Empty state: shown when media/ folder has no files -->
+<div class="empty-state" id="emptyState">
+  <!-- Film reel icon -->
+  <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+       stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/>
+    <line x1="7" y1="2" x2="7" y2="22"/>
+    <line x1="17" y1="2" x2="17" y2="22"/>
+    <line x1="2" y1="12" x2="22" y2="12"/>
+    <line x1="2" y1="7" x2="7" y2="7"/>
+    <line x1="2" y1="17" x2="7" y2="17"/>
+    <line x1="17" y1="7" x2="22" y2="7"/>
+    <line x1="17" y1="17" x2="22" y2="17"/>
+  </svg>
+  <div class="empty-title">No media files</div>
+  <div class="empty-hint">Drop videos or images into the media folder and they will play automatically</div>
+  <div class="empty-path">kiosk-shell/media/</div>
+</div>
+
+<!-- Dual-layer playback stage -->
+<div class="stage">
+  <div class="slot active"  id="slotA"></div>
+  <div class="slot standby" id="slotB"></div>
+</div>
+
+<!-- Status indicator -->
+<div class="status-bar hidden" id="statusBar">
+  <div class="pill">
+    <span class="dot waiting" id="statusDot"></span>
+    <span id="statusText">Loading…</span>
+  </div>
+</div>
+
+<div class="debug" id="debug"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ══════════════════════════════════════════════════════════════
+  // CONFIGURATION
+  // ══════════════════════════════════════════════════════════════
+  const CFG = {
+    MEDIA_ENDPOINT:     '/api/media',
+    RESCAN_MS:          30000,  // Re-check media/ folder every 30s
+    IMAGE_DURATION_MS:  10000,  // Display each image for 10 seconds
+    CROSSFADE_MS:       800,    // Transition duration between items
+    ERROR_SKIP_MS:      2000,   // Skip broken files after 2s
+    STATUS_SHOW_MS:     4000,   // Show status pill for 4s on each transition
+    ZOMBIE_MS:          12000,  // Force-skip if media won't load after 12s
+  };
+
+  // ══════════════════════════════════════════════════════════════
+  // STATE
+  // ══════════════════════════════════════════════════════════════
+  let playlist       = [];
+  let currentIndex   = -1;
+  let isTransitioning = false;
+  let activeSlot     = document.getElementById('slotA');
+  let standbySlot    = document.getElementById('slotB');
+  let debugMode      = false;
+  let playCount      = 0;
+  let loopCount      = 0;
+
+  const emptyState = document.getElementById('emptyState');
+  const statusBar  = document.getElementById('statusBar');
+  const statusDot  = document.getElementById('statusDot');
+  const statusText = document.getElementById('statusText');
+  const debugEl    = document.getElementById('debug');
+
+  // ══════════════════════════════════════════════════════════════
+  // MEDIA SCANNING
+  // ══════════════════════════════════════════════════════════════
+  //
+  // Polls /api/media on the kiosk server. That endpoint scans
+  // the media/ folder and returns a sorted file list.
+  // If the list changes (files added/removed), the playlist
+  // updates without interrupting current playback.
+  //
+
+  async function scanMedia() {
+    try {
+      const resp = await fetch(CFG.MEDIA_ENDPOINT, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!resp.ok) return;
+
+      const data = await resp.json();
+      const newFiles = data.files || [];
+
+      // Only update if the file list actually changed
+      const newKey = newFiles.map(f => f.name).join('|');
+      const oldKey = playlist.map(f => f.name).join('|');
+
+      if (newKey !== oldKey) {
+        log(`Playlist changed: ${newFiles.length} file(s)`);
+        playlist = newFiles;
+
+        if (playlist.length === 0) {
+          showEmpty();
+        } else {
+          hideEmpty();
+          // Start playback if nothing is playing yet
+          if (currentIndex === -1 || oldKey === '') {
+            currentIndex = -1;
+            playNext();
+          }
+        }
+      }
+    } catch (err) {
+      log(`Scan error: ${err.message}`);
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // PLAYBACK ENGINE
+  // ══════════════════════════════════════════════════════════════
+
+  function playNext() {
+    if (playlist.length === 0 || isTransitioning) return;
+
+    // Advance index (loop around to start)
+    currentIndex = (currentIndex + 1) % playlist.length;
+    if (currentIndex === 0 && playCount > 0) loopCount++;
+
+    const item = playlist[currentIndex];
+    log(`Play [${currentIndex + 1}/${playlist.length}]: ${item.name} (${item.type})`);
+    isTransitioning = true;
+
+    // Prepare standby slot
+    standbySlot.innerHTML = '';
+    standbySlot.className = 'slot standby';
+    standbySlot.style.transition = 'none';
+
+    if (item.type === 'video') {
+      loadVideo(item);
+    } else {
+      loadImage(item);
+    }
+  }
+
+  // ── Video ───────────────────────────────────────────────────
+
+  function loadVideo(item) {
+    const video = document.createElement('video');
+    video.src = item.url;
+    video.autoplay = true;
+    video.muted = false;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.setAttribute('playsinline', '');
+
+    let settled = false;
+
+    video.addEventListener('canplay', function() {
+      if (settled) return;
+      settled = true;
+      doTransition(item);
+    }, { once: true });
+
+    video.addEventListener('ended', function() {
+      playCount++;
+      playNext();
+    });
+
+    video.addEventListener('error', function() {
+      if (settled) return;
+      settled = true;
+      log(`VIDEO ERROR: ${item.name} — skipping`);
+      isTransitioning = false;
+      setTimeout(playNext, CFG.ERROR_SKIP_MS);
+    });
+
+    // Zombie guard
+    setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        log(`VIDEO ZOMBIE: ${item.name} — skipping`);
+        isTransitioning = false;
+        playNext();
+      }
+    }, CFG.ZOMBIE_MS);
+
+    standbySlot.appendChild(video);
+  }
+
+  // ── Image ───────────────────────────────────────────────────
+
+  function loadImage(item) {
+    const img = document.createElement('img');
+    img.src = item.url;
+
+    let settled = false;
+
+    img.addEventListener('load', function() {
+      if (settled) return;
+      settled = true;
+      doTransition(item);
+
+      // Advance after display duration
+      setTimeout(() => {
+        playCount++;
+        playNext();
+      }, CFG.IMAGE_DURATION_MS);
+    });
+
+    img.addEventListener('error', function() {
+      if (settled) return;
+      settled = true;
+      log(`IMAGE ERROR: ${item.name} — skipping`);
+      isTransitioning = false;
+      setTimeout(playNext, CFG.ERROR_SKIP_MS);
+    });
+
+    // Zombie guard
+    setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        log(`IMAGE ZOMBIE: ${item.name} — skipping`);
+        isTransitioning = false;
+        playNext();
+      }
+    }, CFG.ZOMBIE_MS);
+
+    standbySlot.appendChild(img);
+  }
+
+  // ── Crossfade transition ────────────────────────────────────
+
+  function doTransition(item) {
+    // Show status briefly
+    showStatus(item);
+
+    // IMPORTANT — this used to be requestAnimationFrame.
+    // Chrome does not run rAF callbacks while a tab is in the background,
+    // and the kiosk deliberately loads every page as a background tab
+    // first (that is how it avoids a visible flash when switching pages).
+    // So this callback never ran, isTransitioning was never cleared, and
+    // the player froze on its very first frame — the customer saw one
+    // still image or "No media files" for the rest of the event.
+    // setTimeout does run in background tabs.
+    setTimeout(() => {
+      standbySlot.style.transition = '';
+      activeSlot.style.transition = '';
+
+      standbySlot.className = 'slot active fade-in';
+      activeSlot.className  = 'slot standby fade-out';
+
+      setTimeout(() => {
+        // Swap references
+        const old = activeSlot;
+        activeSlot = standbySlot;
+        standbySlot = old;
+
+        // Hard-reset old slot
+        standbySlot.className = 'slot standby';
+        standbySlot.style.transition = 'none';
+
+        // Free memory: pause and detach old video
+        const oldVid = standbySlot.querySelector('video');
+        if (oldVid) {
+          oldVid.pause();
+          oldVid.removeAttribute('src');
+          oldVid.load();
+        }
+
+        isTransitioning = false;
+        if (debugMode) updateDebug();
+      }, CFG.CROSSFADE_MS + 50);
+    }, 0);
+  }
+
+  // ── Stuck-transition watchdog ───────────────────────────────
+  //
+  // Second line of defence for the freeze described above: if a
+  // transition ever fails to complete, playback would stall forever
+  // because playNext() returns early while isTransitioning is true.
+  // This clears the flag and nudges playback back to life.
+  let transitionStartedAt = 0;
+  const originalPlayNext = playNext;
+  playNext = function() {
+    transitionStartedAt = Date.now();
+    return originalPlayNext.apply(this, arguments);
+  };
+  setInterval(function() {
+    if (isTransitioning && transitionStartedAt &&
+        Date.now() - transitionStartedAt > CFG.ZOMBIE_MS + CFG.CROSSFADE_MS) {
+      log('STUCK TRANSITION — clearing and continuing');
+      isTransitioning = false;
+      transitionStartedAt = 0;
+      playNext();
+    }
+  }, 5000);
+
+  // ══════════════════════════════════════════════════════════════
+  // UI HELPERS
+  // ══════════════════════════════════════════════════════════════
+
+  function showEmpty() {
+    emptyState.classList.remove('hidden');
+    currentIndex = -1;
+    // Clean up any playing media
+    activeSlot.innerHTML = '';
+    standbySlot.innerHTML = '';
+  }
+
+  function hideEmpty() {
+    emptyState.classList.add('hidden');
+  }
+
+  let statusTimer = null;
+  function showStatus(item) {
+    clearTimeout(statusTimer);
+    statusDot.className = 'dot playing';
+    statusText.textContent = `${currentIndex + 1} / ${playlist.length}`;
+    statusBar.classList.remove('hidden');
+    statusTimer = setTimeout(() => {
+      statusBar.classList.add('hidden');
+    }, CFG.STATUS_SHOW_MS);
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // DEBUG HUD
+  // ══════════════════════════════════════════════════════════════
+
+  function log(msg) {
+    console.log(`[MediaPlayer ${new Date().toLocaleTimeString()}] ${msg}`);
+    if (debugMode) updateDebug();
+  }
+
+  function updateDebug() {
+    const item = playlist[currentIndex];
+    debugEl.textContent = [
+      `MEDIA PLAYER — Standalone`,
+      `──────────────────────────`,
+      `Files:   ${playlist.length}`,
+      `Current: ${item ? item.name : '(none)'}`,
+      `Index:   ${currentIndex + 1}/${playlist.length}`,
+      `Played:  ${playCount} | Loops: ${loopCount}`,
+      `Busy:    ${isTransitioning}`,
+      `Active:  ${activeSlot.id}`,
+    ].join('\n');
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.shiftKey && e.key === 'D') {
+      debugMode = !debugMode;
+      debugEl.classList.toggle('visible', debugMode);
+      if (debugMode) updateDebug();
+    }
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // INIT
+  // ══════════════════════════════════════════════════════════════
+
+  scanMedia();
+  setInterval(scanMedia, CFG.RESCAN_MS);
+
+})();
+</script>
+</body>
+</html>

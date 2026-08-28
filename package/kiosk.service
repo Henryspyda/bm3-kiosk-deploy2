@@ -1,0 +1,50 @@
+[Unit]
+Description=BM3 Kiosk v7 — Zero-Flash CDP Tab-Swap Display
+# Wants= not Requires=: with Requires, restarting the login manager
+# (the standard on-site remedy) left this unit attached to a dead X
+# display forever. PartOf makes it follow graphical.target properly.
+After=graphical.target
+Wants=graphical.target
+PartOf=graphical.target
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kiosk
+Group=kiosk
+
+# DISPLAY is a hint; the script overrides it if the session differs.
+# XAUTHORITY is deliberately NOT set here. v6 hardcoded
+# /home/kiosk/.Xauthority, which modern GDM3 never creates — Chrome
+# could not open the display and the kiosk silently never appeared.
+# start-kiosk-v7.sh discovers the real cookie path at runtime.
+Environment=DISPLAY=:0
+
+ExecStart=/home/kiosk/start-kiosk-v7.sh
+
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=10
+
+# v6 used MemoryMax=2G with MemoryHigh=1.5G. MemoryHigh throttles the
+# allocator rather than killing, which showed up as multi-second freezes
+# on a video kiosk; 2G is also simply too low for Chrome plus media.
+MemoryMax=6G
+
+ProtectSystem=strict
+# The log now lives under /home/kiosk. Under v6 it was in /var/log,
+# where this same sandbox made rotation impossible, so the file grew
+# without bound for the life of the deployment.
+ReadWritePaths=/home/kiosk /tmp
+PrivateTmp=false
+NoNewPrivileges=false
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kiosk
+
+[Install]
+WantedBy=graphical.target

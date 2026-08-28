@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=BM3 Kiosk Setup
+GenericName=Kiosk Website Settings
+Comment=Set the website this kiosk displays — no coding required
+Exec=python3 /home/kiosk/kiosk-shell/kiosk-setup-gui.py
+Icon=/home/kiosk/kiosk-shell/bm3-kiosk-setup-icon.png
+Terminal=false
+Categories=Settings;
+StartupNotify=true

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=BM3 Kiosk Hotspot
+Comment=Invisible corner tap target that opens the BM3 Kiosk Setup screen
+Exec=python3 /home/kiosk/kiosk-shell/kiosk-hotspot.py
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+# Give the desktop session a moment to settle before we place an
+# always-on-top window over it.
+X-GNOME-Autostart-Delay=8
